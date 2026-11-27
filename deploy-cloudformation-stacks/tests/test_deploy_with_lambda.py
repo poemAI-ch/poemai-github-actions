@@ -1763,3 +1763,87 @@ def test_stack_polling_rejects_invalid_wait_limits(timeout, interval):
                 "test-stack", timeout_seconds=timeout, poll_interval_seconds=interval
             )
     factory.assert_not_called()
+
+
+def test_file_parameters(tmp_path, monkeypatch):
+    from hashlib import sha256
+
+    from deploy_with_lambda_call import resolve_file_value
+
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
+    manifest_dir = tmp_path / "serverless"
+    manifest_dir.mkdir()
+    source = tmp_path / "router.js"
+    source.write_bytes(b"\r\nhello\n")
+
+    def resolve(operator):
+        return resolve_file_value({operator: "../router.js"}, manifest_dir, "Router")
+
+    assert resolve("$file") == "\r\nhello\n"
+    assert resolve("$fileHash") == sha256(source.read_bytes()).hexdigest()[:7]
+    source.write_bytes(b"x" * 4097)
+    with pytest.raises(ValueError, match="Router.*router.js.*4097"):
+        resolve("$file")
+    source.unlink()
+    with pytest.raises(ValueError, match="Router.*router.js"):
+        resolve("$fileHash")
+
+
+def test_manifest_file_and_version_parameters(tmp_path, monkeypatch):
+    import copy
+
+    from deploy_with_lambda_call import prepare_messages
+
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
+    manifests = tmp_path / "serverless"
+    manifests.mkdir()
+    production = tmp_path / "production"
+    production.mkdir()
+    (production / "example.yaml").write_text("""
+Parameters:
+  Source: {Type: String}
+  Revision: {Type: String}
+  OtherRevision: {Type: String}
+  Repo: {Type: String}
+  Artifact: {Type: String}
+Resources:
+  Sample: {Type: 'AWS::CloudFormation::WaitConditionHandle'}
+""")
+    source = tmp_path / "first.js"
+    source.write_text("first\n")
+    (tmp_path / "second.js").write_text("second\n")
+    rid = "b1-" + "a" * 64
+    (manifests / "versions.yaml").write_text(
+        yaml.safe_dump({"versions": {"org/repo": "0123456789", "org/repo#ui": rid}})
+    )
+    config = {
+        "environment": "production",
+        "repo_versions_file": "versions.yaml",
+        "globals": {
+            "Source": {"$file": "../first.js"},
+            "OtherRevision": {"$fileHash": "../second.js"},
+            "Repo": {"$version": "org/repo"},
+            "Artifact": {"$version": "org/repo#ui"},
+        },
+        "stacks": [
+            {
+                "stack_name": "example",
+                "template_file": "example.yaml",
+                "parameters": {"Revision": {"$fileHash": "../first.js"}},
+            }
+        ],
+    }
+
+    def prepare():
+        generations, _ = prepare_messages(
+            copy.deepcopy(config), str(manifests / "stacks.yaml")
+        )
+        return generations[0][0]["message"]["parameters"]
+
+    before = prepare()
+    source.write_text("updated\n")
+    after = prepare()
+    assert before["Source"] == "first\n" and after["Source"] == "updated\n"
+    assert before["Revision"] != after["Revision"]
+    assert before["OtherRevision"] == after["OtherRevision"]
+    assert after["Repo"] == "0123456" and after["Artifact"] == rid

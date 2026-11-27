@@ -100,3 +100,10 @@ continues with exponential backoff and jitter, capped at 30 seconds per delay.
 Retries share the existing monotonic wait deadline and never replay the deployment
 Lambda. Successful reads reset the backoff; permission errors and failed stack
 states still fail immediately.
+
+### File parameters
+
+Globals and stack parameters accept `$file: ../functions/router.js` for verbatim
+UTF-8 contents (maximum 4096 bytes) or `$fileHash: ../functions/router.js` for
+the first seven hex digits of the SHA-256 over its bytes. Paths are relative
+to the manifest and must be within the checkout.

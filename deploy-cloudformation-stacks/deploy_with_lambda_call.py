@@ -42,6 +42,37 @@ for tag in ["!Select"]:
     )
 
 
+def resolve_file_value(value, config_dir, key):
+    directive = "$file" if "$file" in value else "$fileHash"
+    path = value[directive]
+    if (
+        len(value) != 1
+        or not isinstance(path, str)
+        or not path
+        or Path(path).is_absolute()
+    ):
+        raise ValueError(
+            f"{key}: {directive} requires a manifest-relative path: {path!r}"
+        )
+    source = (Path(config_dir) / path).resolve()
+    workspace = Path(
+        os.environ.get("GITHUB_WORKSPACE") or Path(config_dir).resolve().parent
+    )
+    if not source.is_relative_to(workspace.resolve()):
+        raise ValueError(f"{key}: {path} is outside the workspace")
+    try:
+        data = source.read_bytes()
+        if directive == "$fileHash":
+            return sha256(data).hexdigest()[:7]
+        if len(data) > 4096:
+            raise ValueError(
+                f"{key}: {path} is {len(data)} bytes (parameter limit: 4096)"
+            )
+        return data.decode("utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise ValueError(f"{key}: cannot read {path}: {exc}") from exc
+
+
 def load_globals_from_file(file_path):
     """Load global variables from a file.
 
@@ -853,6 +884,8 @@ def create_message(
                         )
                 referenced_globals.update(identifiers)
                 parameters_to_use[key] = template.safe_substitute(globals)
+            elif "$file" in value or "$fileHash" in value:
+                parameters_to_use[key] = resolve_file_value(value, config_file_dir, key)
             elif "$version" in value:
                 repo = value["$version"]
                 if repo in repo_versions:
@@ -1004,7 +1037,9 @@ def prepare_messages(config, config_file):
 
     for key, value in globals.items():
         if isinstance(value, dict):
-            if "$version" in value:
+            if "$file" in value or "$fileHash" in value:
+                globals[key] = resolve_file_value(value, config_file_dir, key)
+            elif "$version" in value:
                 repo = value["$version"]
                 resolved_version = resolve_version_with_hash_support(
                     repo, repo_versions, key
