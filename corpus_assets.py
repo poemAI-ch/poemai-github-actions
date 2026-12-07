@@ -31,13 +31,15 @@ _logger = logging.getLogger(__name__)
 
 
 def config_files(path):
-    """Discover configuration YAML, never files inside an assets directory."""
+    """Discover configuration YAML, excluding assets and corpus-level survey definitions."""
     path = Path(path)
+    corpus_root = path if path.name == "corpus_keys" else path.parent
     return sorted(
         file
         for file in path.rglob("*")
         if file.suffix in {".yaml", ".yml"}
         and "assets" not in file.relative_to(path).parts
+        and file.relative_to(corpus_root).parts[1:2] != ("survey_analyzer",)
         and file.is_file()
     )
 

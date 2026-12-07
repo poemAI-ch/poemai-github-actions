@@ -283,3 +283,15 @@ def test_validator_reports_assets_errors_without_loading_asset_yaml(tmp_path):
         "Unsupported asset file" in e["error"] for e in errors[str(directory.parent)]
     )
     assert str(directory / "assets/accidental.yaml") not in errors
+
+
+def test_survey_definitions_are_excluded_for_environment_and_single_corpus(tmp_path):
+    directory, _ = corpus(tmp_path)
+    survey = directory / "survey_analyzer"
+    survey.mkdir()
+    (survey / "pilot.yaml").write_text("schema: {}")
+    assistant = directory / "assistant.yaml"
+    assistant.write_text("assistant_key: pilot")
+    expected = [assistant, directory / "corpus_metadata.yaml"]
+    assert config_files(directory.parent) == expected
+    assert config_files(directory) == expected
