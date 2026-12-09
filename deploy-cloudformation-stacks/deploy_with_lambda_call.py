@@ -1735,7 +1735,11 @@ def setup_logging(verbose=False):
     root_logger.setLevel(level)
 
     # Create formatter
-    formatter = logging.Formatter("%(levelname)s:%(name)s:%(message)s")
+    formatter = logging.Formatter(
+        "%(asctime)s,%(msecs)03d [%(levelname)s] %(message)s",
+        datefmt="%d %b %Y %H:%M:%S",
+    )
+    formatter.converter = time.gmtime
 
     # INFO handler -> stdout (only shows INFO, not DEBUG)
     info_handler = logging.StreamHandler(sys.stdout)
